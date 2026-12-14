@@ -1,0 +1,356 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Juego de la Serpiente</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --panel: #1e293b;
+      --grid: #162032;
+      --snake: #22c55e;
+      --snake-head: #4ade80;
+      --food: #ef4444;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 14px;
+      background: var(--bg);
+      color: var(--text);
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      padding: 16px;
+    }
+
+    h1 {
+      font-size: 1.6rem;
+      letter-spacing: 0.5px;
+    }
+
+    .marcador {
+      display: flex;
+      gap: 24px;
+      background: var(--panel);
+      padding: 10px 20px;
+      border-radius: 10px;
+      font-weight: 600;
+    }
+
+    .marcador span {
+      color: var(--accent);
+    }
+
+    .tablero-wrap {
+      position: relative;
+      border-radius: 12px;
+      overflow: hidden;
+      box-shadow: 0 12px 30px rgba(0, 0, 0, 0.45);
+      border: 2px solid #334155;
+    }
+
+    canvas {
+      display: block;
+      background: var(--grid);
+      width: 360px;
+      height: 360px;
+    }
+
+    .overlay {
+      position: absolute;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.82);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 12px;
+      text-align: center;
+      padding: 20px;
+    }
+
+    .overlay.oculto {
+      display: none;
+    }
+
+    button {
+      background: var(--accent);
+      color: #082f49;
+      border: none;
+      border-radius: 8px;
+      padding: 10px 18px;
+      font-size: 0.95rem;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    button:hover {
+      filter: brightness(1.08);
+    }
+
+    .controles-movil {
+      display: grid;
+      grid-template-columns: repeat(3, 52px);
+      gap: 6px;
+      margin-top: 4px;
+    }
+
+    .controles-movil button {
+      width: 52px;
+      height: 44px;
+      padding: 0;
+      background: var(--panel);
+      color: var(--text);
+      font-size: 1.1rem;
+    }
+
+    .controles-movil .vacio {
+      background: transparent;
+      pointer-events: none;
+    }
+
+    .ayuda {
+      font-size: 0.85rem;
+      color: var(--muted);
+      text-align: center;
+    }
+  </style>
+</head>
+<body>
+  <h1>Juego de la Serpiente</h1>
+
+  <div class="marcador">
+    <div>Puntos: <span id="puntos">0</span></div>
+    <div>Récord: <span id="record">0</span></div>
+  </div>
+
+  <div class="tablero-wrap">
+    <canvas id="juego" width="360" height="360"></canvas>
+    <div id="overlay" class="overlay">
+      <h2 id="estado-titulo">Listo para jugar</h2>
+      <p id="estado-texto">Usa las flechas o WASD. Pulsa Espacio para pausar.</p>
+      <button id="btn-jugar" type="button">Empezar partida</button>
+    </div>
+  </div>
+
+  <div class="controles-movil" aria-label="Controles de dirección">
+    <span class="vacio"></span>
+    <button type="button" data-dir="up" aria-label="Arriba">▲</button>
+    <span class="vacio"></span>
+    <button type="button" data-dir="left" aria-label="Izquierda">◀</button>
+    <button type="button" data-dir="down" aria-label="Abajo">▼</button>
+    <button type="button" data-dir="right" aria-label="Derecha">▶</button>
+  </div>
+
+  <p class="ayuda">Flechas / WASD para mover · Espacio para pausar/reanudar</p>
+
+  <script>
+    const canvas = document.getElementById("juego");
+    const ctx = canvas.getContext("2d");
+    const puntosEl = document.getElementById("puntos");
+    const recordEl = document.getElementById("record");
+    const overlay = document.getElementById("overlay");
+    const estadoTitulo = document.getElementById("estado-titulo");
+    const estadoTexto = document.getElementById("estado-texto");
+    const btnJugar = document.getElementById("btn-jugar");
+
+    const tamCelda = 20;
+    const celdas = canvas.width / tamCelda;
+
+    let serpiente = [];
+    let direccion = { x: 1, y: 0 };
+    let siguienteDireccion = { x: 1, y: 0 };
+    let comida = { x: 10, y: 10 };
+    let puntos = 0;
+    let record = Number(localStorage.getItem("snake_record_es") || 0);
+    let bucle = null;
+    let pausado = false;
+    let enJuego = false;
+
+    recordEl.textContent = record;
+
+    function crearComida() {
+      let nueva;
+      do {
+        nueva = {
+          x: Math.floor(Math.random() * celdas),
+          y: Math.floor(Math.random() * celdas)
+        };
+      } while (serpiente.some(seg => seg.x === nueva.x && seg.y === nueva.y));
+      comida = nueva;
+    }
+
+    function iniciarPartida() {
+      serpiente = [
+        { x: 8, y: 9 },
+        { x: 7, y: 9 },
+        { x: 6, y: 9 }
+      ];
+      direccion = { x: 1, y: 0 };
+      siguienteDireccion = { x: 1, y: 0 };
+      puntos = 0;
+      pausado = false;
+      enJuego = true;
+      puntosEl.textContent = puntos;
+      crearComida();
+      overlay.classList.add("oculto");
+
+      clearInterval(bucle);
+      bucle = setInterval(paso, 120);
+      dibujar();
+    }
+
+    function finPartida() {
+      enJuego = false;
+      clearInterval(bucle);
+      if (puntos > record) {
+        record = puntos;
+        localStorage.setItem("snake_record_es", String(record));
+        recordEl.textContent = record;
+      }
+      estadoTitulo.textContent = "¡Game Over!";
+      estadoTexto.textContent = `Has conseguido ${puntos} puntos.`;
+      btnJugar.textContent = "Jugar de nuevo";
+      overlay.classList.remove("oculto");
+    }
+
+    function alternarPausa() {
+      if (!enJuego) return;
+      pausado = !pausado;
+      if (pausado) {
+        clearInterval(bucle);
+        estadoTitulo.textContent = "Juego en pausa";
+        estadoTexto.textContent = "Pulsa Espacio o el botón para continuar.";
+        btnJugar.textContent = "Reanudar";
+        overlay.classList.remove("oculto");
+      } else {
+        overlay.classList.add("oculto");
+        bucle = setInterval(paso, 120);
+      }
+    }
+
+    function cambiarDireccion(dir) {
+      const mapa = {
+        up: { x: 0, y: -1 },
+        down: { x: 0, y: 1 },
+        left: { x: -1, y: 0 },
+        right: { x: 1, y: 0 }
+      };
+      const nueva = mapa[dir];
+      if (!nueva) return;
+      if (nueva.x === -direccion.x && nueva.y === -direccion.y) return;
+      siguienteDireccion = nueva;
+    }
+
+    function paso() {
+      direccion = siguienteDireccion;
+      const cabeza = {
+        x: serpiente[0].x + direccion.x,
+        y: serpiente[0].y + direccion.y
+      };
+
+      const chocaPared =
+        cabeza.x < 0 || cabeza.x >= celdas || cabeza.y < 0 || cabeza.y >= celdas;
+      const chocaCuerpo = serpiente.some(seg => seg.x === cabeza.x && seg.y === cabeza.y);
+
+      if (chocaPared || chocaCuerpo) {
+        finPartida();
+        return;
+      }
+
+      serpiente.unshift(cabeza);
+
+      if (cabeza.x === comida.x && cabeza.y === comida.y) {
+        puntos += 10;
+        puntosEl.textContent = puntos;
+        crearComida();
+      } else {
+        serpiente.pop();
+      }
+
+      dibujar();
+    }
+
+    function dibujar() {
+      ctx.fillStyle = "#162032";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      ctx.fillStyle = "#ef4444";
+      ctx.beginPath();
+      ctx.arc(
+        comida.x * tamCelda + tamCelda / 2,
+        comida.y * tamCelda + tamCelda / 2,
+        tamCelda * 0.42,
+        0,
+        Math.PI * 2
+      );
+      ctx.fill();
+
+      serpiente.forEach((seg, i) => {
+        ctx.fillStyle = i === 0 ? "#4ade80" : "#22c55e";
+        ctx.fillRect(
+          seg.x * tamCelda + 1,
+          seg.y * tamCelda + 1,
+          tamCelda - 2,
+          tamCelda - 2
+        );
+      });
+    }
+
+    document.addEventListener("keydown", (e) => {
+      if (e.code === "Space") {
+        e.preventDefault();
+        if (!enJuego) {
+          iniciarPartida();
+        } else {
+          alternarPausa();
+        }
+        return;
+      }
+
+      const teclaDir = {
+        ArrowUp: "up",
+        KeyW: "up",
+        ArrowDown: "down",
+        KeyS: "down",
+        ArrowLeft: "left",
+        KeyA: "left",
+        ArrowRight: "right",
+        KeyD: "right"
+      }[e.code];
+
+      if (teclaDir) {
+        e.preventDefault();
+        cambiarDireccion(teclaDir);
+      }
+    });
+
+    document.querySelectorAll("[data-dir]").forEach(btn => {
+      btn.addEventListener("click", () => cambiarDireccion(btn.dataset.dir));
+    });
+
+    btnJugar.addEventListener("click", () => {
+      if (enJuego && pausado) {
+        alternarPausa();
+      } else {
+        iniciarPartida();
+      }
+    });
+
+    dibujar();
+  </script>
+</body>
+</html>
